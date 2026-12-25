@@ -1,9 +1,3 @@
-
-bowlerstudio
-Cura/
-eclipse
-*.desktop
-ScratchJr-Desktop/
-EspExceptionDecoder-*.zip
+*.deb
+*.AppImage
 *.vsix
-

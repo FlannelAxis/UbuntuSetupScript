@@ -1,0 +1,290 @@
+#!/bin/bash
+# Sets up a Debian 13 machine with KDE Plasma and a set of apps.
+#
+#   bash setup.sh                 run every section
+#   bash setup.sh cad arduino     run only the named sections
+#   bash setup.sh --list          list the sections
+#
+# Safe to re-run: anything already installed is skipped or updated.
+
+# ---------------------------------------------------------------------------
+# What to install. Put a # in front of a line to leave it out for good.
+# ---------------------------------------------------------------------------
+SECTIONS=(
+	kde            # KDE Plasma desktop, Kate, KRecorder
+	dev            # git, compilers, Python, Node, Docker, GitHub Desktop
+	browser        # Google Chrome
+	cad            # FreeCAD, Blender, MeshLab, F3D
+	cura           # Cura 3D print slicer
+	arduino        # Arduino IDE 2, ESP exception decoder, serial port access
+	media          # Inkscape, Krita, OBS, OpenShot, ffmpeg
+	speech         # Speech Note (Flatpak, large download)
+	robotics       # BowlerLauncher, CaDoodle
+	eclipse        # CommonWealth Robotics build of Eclipse
+	latex          # TeXstudio
+	godot          # Godot 3
+	scenebuilder   # JavaFX SceneBuilder
+	cleanup        # remove ModemManager and brltty (keep this last)
+)
+
+# Versions of the apps that don't come from a package repository.
+CURA_VERSION=5.14.1
+ARDUINO_VERSION=2.3.11
+ESP_DECODER_VERSION=1.1.1   # 2.x is for VS Code only and can break the Arduino IDE
+GITHUB_DESKTOP_VERSION=3.4.13-linux1
+SCENEBUILDER_VERSION=27.0.0
+ECLIPSE_VERSION=0.1.1
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GITHUB=https://github.com
+
+say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+apt_get() { sudo DEBIAN_FRONTEND=noninteractive apt-get -y "$@"; }
+
+is_installed() { [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
+
+# download URL FILE
+download() {
+	echo "Downloading $1"
+	curl --fail --location --retry 3 --silent --show-error --output "$2" "$1"
+}
+
+# install_deb URL: download a .deb and install it along with its dependencies
+install_deb() {
+	download "$1" "$WORK/package.deb"
+	apt_get install "$WORK/package.deb"
+}
+
+# install_appimage ID VERSION NAME CATEGORIES URL
+# Installs to /opt/ID, and takes the icon from inside the AppImage.
+install_appimage() {
+	local id=$1 version=$2 name=$3 categories=$4 url=$5 icon
+	if [ "$(cat "/opt/$id/version" 2>/dev/null)" = "$version" ]; then
+		echo "$name $version is already installed"
+		return
+	fi
+	download "$url" "$WORK/$id.AppImage"
+	chmod +x "$WORK/$id.AppImage"
+	(cd "$WORK" && "./$id.AppImage" --appimage-extract '*.png' >/dev/null)
+	icon=$(find "$WORK/squashfs-root" -maxdepth 1 -name '*.png' | head -n 1)
+	[ -n "$icon" ] || { echo "No icon found in $name" >&2; return 1; }
+	# Some apps only have a link here, pointing to the real icon deeper inside
+	if [ -L "$icon" ]; then
+		(cd "$WORK" && "./$id.AppImage" --appimage-extract "$(readlink "$icon")" >/dev/null)
+	fi
+
+	sudo install -D -m 755 "$WORK/$id.AppImage" "/opt/$id/$id.AppImage"
+	sudo install -D -m 644 "$icon" "/opt/$id/icon.png"
+	sudo ln -sf "/opt/$id/$id.AppImage" "/usr/local/bin/$id"
+	cat > "$WORK/$id.desktop" <<-EOF
+		[Desktop Entry]
+		Type=Application
+		Name=$name
+		Exec=/opt/$id/$id.AppImage %F
+		Icon=/opt/$id/icon.png
+		Terminal=false
+		Categories=$categories
+	EOF
+	sudo desktop-file-install "$WORK/$id.desktop"
+	echo "$version" | sudo tee "/opt/$id/version" >/dev/null
+}
+
+# ---------------------------------------------------------------------------
+# Sections
+# ---------------------------------------------------------------------------
+base() {
+	apt_get update
+	apt_get upgrade
+	# libfuse2t64 is what AppImages need to run
+	apt_get install ca-certificates curl wget desktop-file-utils libfuse2t64 \
+		xdg-utils net-tools mesa-utils
+	# Some of the downloaded packages fail to install if these don't exist
+	sudo mkdir -p /etc/xdg/menus /usr/share/desktop-directories
+}
+
+install_kde() {
+	if ! is_installed plasma-desktop; then
+		# If another desktop is already here, use KDE's login screen from now on
+		echo "sddm shared/default-x-display-manager select sddm" | sudo debconf-set-selections
+		apt_get install task-kde-desktop sddm
+	fi
+	apt_get install kate krecorder
+}
+
+install_dev() {
+	apt_get install git build-essential python3-pip python3-venv nodejs npm docker.io docker-cli
+	if [ "$(dpkg-query -W -f='${Version}' github-desktop 2>/dev/null)" != "$GITHUB_DESKTOP_VERSION" ]; then
+		install_deb "$GITHUB/shiftkey/desktop/releases/download/release-$GITHUB_DESKTOP_VERSION/GitHubDesktop-linux-amd64-$GITHUB_DESKTOP_VERSION.deb"
+	fi
+}
+
+install_browser() {
+	# This package also adds Google's repository, so Chrome updates with the system
+	is_installed google-chrome-stable ||
+		install_deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+}
+
+install_cad() {
+	apt_get install freecad blender meshlab f3d
+}
+
+install_cura() {
+	install_appimage cura "$CURA_VERSION" "UltiMaker Cura" "Graphics;3DGraphics;" \
+		"$GITHUB/Ultimaker/Cura/releases/download/$CURA_VERSION/UltiMaker-Cura-$CURA_VERSION-linux-X64.AppImage"
+	# Starting preferences. Never overwrites an existing Cura setup.
+	if [ ! -e "$HOME/.config/cura" ]; then
+		mkdir -p "$HOME/.config"
+		cp -r "$REPO/.config/cura" "$HOME/.config/cura"
+	fi
+}
+
+install_arduino() {
+	apt_get install python3-serial
+	install_appimage arduino-ide "$ARDUINO_VERSION" "Arduino IDE 2" "Development;Electronics;" \
+		"https://downloads.arduino.cc/arduino-ide/arduino-ide_${ARDUINO_VERSION}_Linux_64bit.AppImage"
+
+	local plugins=$HOME/.arduinoIDE/plugins
+	local vsix=esp-exception-decoder-$ESP_DECODER_VERSION.vsix
+	if [ ! -e "$plugins/$vsix" ]; then
+		download "$GITHUB/dankeboy36/esp-exception-decoder/releases/download/$ESP_DECODER_VERSION/$vsix" "$WORK/$vsix"
+		mkdir -p "$plugins"
+		rm -f "$plugins"/esp-exception-decoder-*.vsix
+		cp "$WORK/$vsix" "$plugins/"
+	fi
+
+	# Lets you upload to boards over USB. Takes effect at the next login.
+	sudo usermod -aG dialout "$USER_NAME"
+}
+
+install_media() {
+	apt_get install inkscape krita obs-studio openshot-qt ffmpeg
+}
+
+install_speech() {
+	apt_get install flatpak
+	# Lets KDE's Discover app show and update Flatpak apps
+	if is_installed plasma-discover; then apt_get install plasma-discover-backend-flatpak; fi
+	sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+	sudo flatpak install --system --noninteractive --or-update flathub net.mkiol.SpeechNote
+}
+
+install_robotics() {
+	is_installed bowlerlauncher ||
+		install_deb "$GITHUB/CommonWealthRobotics/HatRack/releases/latest/download/BowlerLauncher-Linux-x86_64.deb"
+	is_installed cadoodle ||
+		install_deb "$GITHUB/CommonWealthRobotics/CaDoodle/releases/latest/download/CaDoodle-Linux-x86_64.deb"
+}
+
+install_eclipse() {
+	local dir=$HOME/bin/eclipse
+	if [ ! -x "$dir/eclipse" ]; then
+		download "$GITHUB/CommonWealthRobotics/ExternalEditorsBowlerStudio/releases/download/$ECLIPSE_VERSION/Eclipse-Groovy-Linux-x86_64.tar.gz" "$WORK/eclipse.tar.gz"
+		mkdir -p "$dir"
+		tar -xzf "$WORK/eclipse.tar.gz" -C "$dir"
+	fi
+	cat > "$WORK/eclipse-bowler.desktop" <<-EOF
+		[Desktop Entry]
+		Type=Application
+		Name=Eclipse (CommonWealth Robotics)
+		Exec=$dir/eclipse
+		Icon=$dir/icon.xpm
+		Terminal=false
+		Categories=Development;IDE;
+	EOF
+	desktop-file-install --dir="$HOME/.local/share/applications" "$WORK/eclipse-bowler.desktop"
+}
+
+install_latex() {
+	apt_get install texstudio
+}
+
+install_godot() {
+	apt_get install godot3
+}
+
+install_scenebuilder() {
+	[ "$(dpkg-query -W -f='${Version}' scenebuilder 2>/dev/null)" = "$SCENEBUILDER_VERSION" ] && return
+	download "$GITHUB/gluonhq/scenebuilder/releases/download/$SCENEBUILDER_VERSION/SceneBuilder-$SCENEBUILDER_VERSION.deb" "$WORK/original.deb"
+	# The package asks for Ubuntu's name for libjpeg-turbo. Swap in Debian's name.
+	dpkg-deb -R "$WORK/original.deb" "$WORK/scenebuilder"
+	sed -i '/^Depends:/s/libjpeg-turbo8/libjpeg62-turbo/' "$WORK/scenebuilder/DEBIAN/control"
+	dpkg-deb --root-owner-group -b "$WORK/scenebuilder" "$WORK/scenebuilder.deb"
+	apt_get install "$WORK/scenebuilder.deb"
+}
+
+install_cleanup() {
+	# Both can grab USB serial devices, which gets in the way of Arduino-type boards.
+	# ModemManager is only needed for cellular modems, brltty for braille displays.
+	apt_get purge modemmanager brltty
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+# Runs one section in its own shell, stopping that section at its first error.
+# Don't call this from an "if" or with "||": bash would then ignore the set -e.
+run_section() {
+	(
+		set -e
+		# Not /tmp, which Debian 13 keeps in memory: some downloads are large
+		WORK=$(mktemp -d /var/tmp/setup.XXXXXX)
+		trap 'rm -rf "$WORK"' EXIT
+		# apt's download user has to be able to read local .deb files
+		chmod 755 "$WORK"
+		"$1"
+	)
+}
+
+main() {
+	if [ "${1:-}" = --list ]; then
+		printf '%s\n' "${SECTIONS[@]}"
+		exit
+	fi
+
+	local name failed=()
+	for name in "$@"; do
+		declare -F "install_$name" >/dev/null || die "Unknown section '$name'. Try: bash setup.sh --list"
+	done
+	[ $# -eq 0 ] || SECTIONS=("$@")
+
+	# shellcheck source=/dev/null
+	. /etc/os-release
+	[ "${ID:-}" = debian ] || die "This script is for Debian, and this is ${PRETTY_NAME:-something else}."
+	[ "${VERSION_CODENAME:-}" = trixie ] ||
+		echo "WARNING: written for Debian 13 (trixie), and this is ${PRETTY_NAME:-unknown}. Some steps may fail."
+	[ "$(dpkg --print-architecture)" = amd64 ] || die "This script needs a 64-bit Intel/AMD machine."
+	[ "$(id -u)" -ne 0 ] || die "Run this as your normal user, not as root or with sudo."
+	USER_NAME=$(id -un)
+	sudo true ||
+		die "Your user can't use sudo. Run: su -c '/usr/sbin/usermod -aG sudo $USER_NAME' (install sudo first if it's missing), then restart."
+
+	# Keep sudo from asking for the password again during long downloads
+	while sleep 50; do sudo -n true; done 2>/dev/null &
+	trap "kill $! 2>/dev/null" EXIT
+
+	say "base"
+	run_section base
+	[ $? -eq 0 ] || die "Basic setup failed, so nothing else was installed. See the messages above."
+
+	for name in "${SECTIONS[@]}"; do
+		say "$name"
+		run_section "install_$name"
+		[ $? -eq 0 ] || failed+=("$name")
+	done
+
+	if [ ${#failed[@]} -gt 0 ]; then
+		say "Finished, but these sections failed: ${failed[*]}"
+		echo "Scroll up for the errors. To try them again: bash setup.sh ${failed[*]}"
+		exit 1
+	fi
+	say "All done. Restart to finish."
+}
+
+# On one line so that updating this file during a run can't affect that run
+main "$@"; exit
