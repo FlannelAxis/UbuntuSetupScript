@@ -6,7 +6,7 @@ Sets up a Debian 13 (trixie) machine with KDE Plasma and a set of design, electr
 
 - Select **KDE Plasma** when the installer asks for a desktop environment. If you choose a different desktop or none, the script installs KDE.
 - Leave the **root password blank**, so your own user gets `sudo` access.
-- For hibernation, create a swap partition about 5% larger than your RAM. The script doesn't set this up.
+- On a laptop, turn off **Secure Boot** in the BIOS. Debian can't hibernate while it's on. You don't need a special swap partition.
 
 ## 2. Run the script
 
@@ -38,16 +38,31 @@ bash setup.sh cad arduino
 | `kde` | KDE Plasma, Kate, KRecorder |
 | `dev` | git, compilers, Python, Node, Docker, GitHub Desktop |
 | `browser` | Google Chrome |
+| `claude` | Claude desktop app |
 | `cad` | FreeCAD, Blender, MeshLab, F3D |
 | `cura` | Cura, set to show all print settings |
 | `arduino` | Arduino IDE 2, ESP exception decoder, permission to use serial ports |
 | `media` | Inkscape, Krita, OBS Studio, OpenShot, ffmpeg |
+| `photo` | Darktable |
+| `astronomy` | Siril, KStars |
+| `steam` | Steam |
 | `speech` | Speech Note |
 | `robotics` | BowlerLauncher, CaDoodle |
 | `eclipse` | CommonWealth Robotics build of Eclipse |
 | `latex` | TeXstudio |
 | `godot` | Godot 3 |
 | `scenebuilder` | JavaFX SceneBuilder |
+| `sleep` | Laptop sleep that ends in a full power-off (see below) |
 | `cleanup` | Removes ModemManager and brltty, which can interfere with USB serial boards |
 
 ModemManager is needed for cellular modems, and brltty for braille displays. Leave out `cleanup` if you use either one.
+
+## Sleep
+
+**Laptops:** closing the lid puts the laptop to sleep. After an hour on battery, it saves everything to disk and powers off completely. Opening it within the hour wakes it instantly. After that, press the power button and it starts up with everything still open. To change the hour, edit `HIBERNATE_AFTER` in `setup.sh`.
+
+- While plugged in, it stays in normal sleep.
+- With an external monitor connected, KDE ignores the lid. You can change that in System Settings > Power Management.
+- This needs free disk space equal to your RAM plus 10 GB. If you add RAM, run `bash setup.sh sleep` again.
+
+**Desktops:** Sleep in the KDE menu works like it does in Windows, so the script changes nothing.

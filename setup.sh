@@ -14,18 +14,27 @@ SECTIONS=(
 	kde            # KDE Plasma desktop, Kate, KRecorder
 	dev            # git, compilers, Python, Node, Docker, GitHub Desktop
 	browser        # Google Chrome
+	claude         # Claude desktop app
 	cad            # FreeCAD, Blender, MeshLab, F3D
 	cura           # Cura 3D print slicer
 	arduino        # Arduino IDE 2, ESP exception decoder, serial port access
 	media          # Inkscape, Krita, OBS, OpenShot, ffmpeg
+	photo          # Darktable
+	astronomy      # Siril, KStars
+	steam          # Steam
 	speech         # Speech Note (Flatpak, large download)
 	robotics       # BowlerLauncher, CaDoodle
 	eclipse        # CommonWealth Robotics build of Eclipse
 	latex          # TeXstudio
 	godot          # Godot 3
 	scenebuilder   # JavaFX SceneBuilder
+	sleep          # laptops: closing the lid sleeps, then powers off fully
 	cleanup        # remove ModemManager and brltty (keep this last)
 )
+
+# How long a laptop sleeps on battery before it saves everything to disk and
+# powers off. Waking is instant before this, and takes about a boot after it.
+HIBERNATE_AFTER=60min
 
 # Versions of the apps that don't come from a package repository.
 CURA_VERSION=5.14.1
@@ -129,6 +138,22 @@ install_browser() {
 		install_deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
 }
 
+install_claude() {
+	local key=/usr/share/keyrings/claude-desktop-archive-keyring.asc
+	apt_get install gnupg
+	download https://downloads.claude.ai/claude-desktop/key.asc "$WORK/key.asc"
+	# Fingerprint from https://code.claude.com/docs/en/desktop-linux
+	gpg --show-keys --with-colons "$WORK/key.asc" | grep -q '^fpr:*31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE:' ||
+		{ echo "Claude's signing key isn't the expected one" >&2; return 1; }
+	sudo install -m 644 "$WORK/key.asc" "$key"
+	echo "deb [arch=amd64,arm64 signed-by=$key] https://downloads.claude.ai/claude-desktop/apt/stable stable main" |
+		sudo tee /etc/apt/sources.list.d/claude-desktop.list >/dev/null
+	apt_get update
+	apt_get install claude-desktop
+	# Claude's Cowork feature runs in a virtual machine, which needs this
+	sudo usermod -aG kvm "$USER_NAME"
+}
+
 install_cad() {
 	apt_get install freecad blender meshlab f3d
 }
@@ -163,6 +188,27 @@ install_arduino() {
 
 install_media() {
 	apt_get install inkscape krita obs-studio openshot-qt ffmpeg
+}
+
+install_photo() {
+	apt_get install darktable
+}
+
+install_astronomy() {
+	apt_get install siril kstars
+}
+
+install_steam() {
+	# Steam is 32-bit, and is in Debian's "contrib" area, which is off by default
+	sudo dpkg --add-architecture i386
+	local file
+	for file in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+		grep -qs 'debian\.org' "$file" || continue
+		# Handles both formats: "deb http://... main" and "Components: main"
+		sudo sed -i -E '/^(deb.*debian\.org|Components:)/{/ contrib/!s/ main( |$)/ main contrib\1/}' "$file"
+	done
+	apt_get update
+	apt_get install steam-installer mesa-vulkan-drivers mesa-vulkan-drivers:i386
 }
 
 install_speech() {
@@ -215,6 +261,106 @@ install_scenebuilder() {
 	sed -i '/^Depends:/s/libjpeg-turbo8/libjpeg62-turbo/' "$WORK/scenebuilder/DEBIAN/control"
 	dpkg-deb --root-owner-group -b "$WORK/scenebuilder" "$WORK/scenebuilder.deb"
 	apt_get install "$WORK/scenebuilder.deb"
+}
+
+# Makes sure there is somewhere to save the contents of memory, and that the next
+# boot knows where to find it. Uses a big enough swap partition if there is one,
+# and otherwise makes a swap file.
+setup_hibernation() {
+	local file=/hibernate.swap ram_kb free_kb uuid resume
+	ram_kb=$(awk '/^MemTotal/ {print $2}' /proc/meminfo)
+
+	local device
+	device=$(awk -v need="$ram_kb" \
+		'$2 == "partition" && $1 !~ /zram/ && $3 >= need {print $1; exit}' /proc/swaps)
+	if [ -n "$device" ]; then
+		uuid=$(sudo blkid -s UUID -o value "$device")
+		resume="resume=UUID=$uuid"
+	else
+		if [ "$(findmnt -no FSTYPE /)" != ext4 ]; then
+			echo "Hibernation needs an ext4 system disk or a swap partition at least as big as RAM." >&2
+			return 1
+		fi
+		# Make the file, or remake it if RAM has been added since
+		if [ "$(stat -c %s $file 2>/dev/null || echo 0)" -lt $((ram_kb * 1024)) ]; then
+			free_kb=$(df --output=avail / | tail -n 1)
+			if [ "$free_kb" -lt $((ram_kb + 10 * 1024 * 1024)) ]; then
+				echo "Not enough free disk space for a swap file the size of RAM." >&2
+				return 1
+			fi
+			if grep -q "^$file " /proc/swaps; then sudo swapoff $file; fi
+			sudo rm -f $file
+			sudo fallocate -l $((ram_kb + 1024))K $file
+			sudo chmod 600 $file
+			sudo mkswap $file
+		fi
+		grep -q "^$file " /etc/fstab || echo "$file none swap sw 0 0" | sudo tee -a /etc/fstab >/dev/null
+		grep -q "^$file " /proc/swaps || sudo swapon $file
+		uuid=$(findmnt -no UUID /)
+		resume="resume=UUID=$uuid resume_offset=$(sudo filefrag -v $file | awk '$1 == "0:" {sub(/\.\..*/, "", $4); print $4}')"
+	fi
+
+	sudo mkdir -p /etc/default/grub.d
+	echo "GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT $resume\"" |
+		sudo tee /etc/default/grub.d/hibernate.cfg >/dev/null
+	sudo update-grub
+}
+
+install_sleep() {
+	case "$(hostnamectl chassis)" in
+	laptop | convertible | tablet) ;;
+	*)
+		echo "Not a laptop, so there's nothing to set up: Sleep already works in KDE."
+		return
+		;;
+	esac
+
+	# With Secure Boot on, Debian's kernel refuses to hibernate
+	if sudo grep -qsE '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown; then
+		echo "Secure Boot is on, which blocks hibernation. Turn it off in the BIOS, then run: bash setup.sh sleep" >&2
+		echo "Until then, closing the lid uses normal sleep, which slowly drains the battery." >&2
+		return 1
+	fi
+
+	setup_hibernation
+
+	sudo mkdir -p /etc/systemd/sleep.conf.d /etc/systemd/system/systemd-suspend.service.d
+	sudo tee /etc/systemd/sleep.conf.d/hibernate-after.conf >/dev/null <<-EOF
+		[Sleep]
+		HibernateDelaySec=$HIBERNATE_AFTER
+		HibernateOnACPower=no
+	EOF
+	# Every way of sleeping (lid, menu, power button, login screen, idle) runs
+	# systemd-suspend.service, so changing it here covers them all.
+	sudo tee /usr/local/sbin/laptop-sleep >/dev/null <<-'EOF'
+		#!/bin/sh
+		# Installed by setup.sh. Sleeps, then hibernates after HibernateDelaySec.
+		start=$(date +%s)
+
+		# Hibernation can be unavailable, for example if Secure Boot is turned back on
+		if ! busctl call org.freedesktop.login1 /org/freedesktop/login1 \
+			org.freedesktop.login1.Manager CanSuspendThenHibernate | grep -q yes; then
+			exec /usr/lib/systemd/systemd-sleep suspend
+		fi
+		/usr/lib/systemd/systemd-sleep suspend-then-hibernate || exit
+		sleep 3
+
+		# Hibernated and started up again: all done
+		journalctl -k -S "@$start" | grep -q 'hibernation entry' && exit
+
+		# If it woke from sleep on battery with the lid still shut, nobody did that on
+		# purpose. It happens when the timer fires a moment early. Don't sit there draining.
+		if grep -qs closed /proc/acpi/button/lid/*/state && ! systemd-ac-power; then
+			exec /usr/lib/systemd/systemd-sleep hibernate
+		fi
+	EOF
+	sudo chmod 755 /usr/local/sbin/laptop-sleep
+	sudo tee /etc/systemd/system/systemd-suspend.service.d/hibernate-after.conf >/dev/null <<-EOF
+		[Service]
+		ExecStart=
+		ExecStart=/usr/local/sbin/laptop-sleep
+	EOF
+	sudo systemctl daemon-reload
 }
 
 install_cleanup() {
