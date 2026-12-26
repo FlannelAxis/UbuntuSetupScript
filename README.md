@@ -36,24 +36,30 @@ bash setup.sh cad arduino
 | Section | Installs |
 |---|---|
 | `kde` | KDE Plasma, Kate, KRecorder |
-| `dev` | git, compilers, Python, Node, Docker, GitHub Desktop |
+| `dev` | git, compilers, CMake, Python, Node, Docker, GitHub Desktop |
 | `browser` | Google Chrome |
 | `claude` | Claude desktop app |
-| `cad` | FreeCAD, Blender, MeshLab, F3D |
+| `internet` | Discord*, Waterfox* |
+| `cad` | FreeCAD*, Blender*, MeshLab*, F3D, 3D mouse support |
 | `cura` | Cura, set to show all print settings |
+| `prusaslicer` | PrusaSlicer* |
 | `arduino` | Arduino IDE 2, ESP exception decoder, permission to use serial ports |
 | `media` | Inkscape, Krita, OBS Studio, OpenShot, ffmpeg |
-| `photo` | Darktable |
-| `astronomy` | Siril, KStars |
+| `photo` | Darktable, RawTherapee, GIMP, Pinta*, Hugin, G'MIC, gphoto2 |
+| `astronomy` | Siril*, KStars* |
 | `steam` | Steam |
-| `speech` | Speech Note |
+| `speech` | Speech Note* |
 | `robotics` | BowlerLauncher, CaDoodle |
 | `eclipse` | CommonWealth Robotics build of Eclipse |
+| `maps` | QGIS |
+| `math` | GNU Octave |
 | `latex` | TeXstudio |
 | `godot` | Godot 3 |
 | `scenebuilder` | JavaFX SceneBuilder |
 | `sleep` | Laptop sleep that ends in a full power-off (see below) |
 | `cleanup` | Removes ModemManager and brltty, which can interfere with USB serial boards |
+
+\* Comes from Flathub, which has newer versions than Debian.
 
 ModemManager is needed for cellular modems, and brltty for braille displays. Leave out `cleanup` if you use either one.
 

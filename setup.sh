@@ -15,16 +15,20 @@ SECTIONS=(
 	dev            # git, compilers, Python, Node, Docker, GitHub Desktop
 	browser        # Google Chrome
 	claude         # Claude desktop app
-	cad            # FreeCAD, Blender, MeshLab, F3D
+	internet       # Discord, Waterfox
+	cad            # FreeCAD, Blender, MeshLab, F3D, 3D mouse support
 	cura           # Cura 3D print slicer
+	prusaslicer    # PrusaSlicer 3D print slicer
 	arduino        # Arduino IDE 2, ESP exception decoder, serial port access
 	media          # Inkscape, Krita, OBS, OpenShot, ffmpeg
-	photo          # Darktable
+	photo          # Darktable, RawTherapee, GIMP, Pinta, Hugin, G'MIC, gphoto2
 	astronomy      # Siril, KStars
 	steam          # Steam
 	speech         # Speech Note (Flatpak, large download)
 	robotics       # BowlerLauncher, CaDoodle
 	eclipse        # CommonWealth Robotics build of Eclipse
+	maps           # QGIS
+	math           # GNU Octave
 	latex          # TeXstudio
 	godot          # Godot 3
 	scenebuilder   # JavaFX SceneBuilder
@@ -67,6 +71,16 @@ download() {
 install_deb() {
 	download "$1" "$WORK/package.deb"
 	apt_get install "$WORK/package.deb"
+}
+
+# install_flathub ID...: install or update apps from Flathub, which often has much
+# newer versions than Debian does
+install_flathub() {
+	apt_get install flatpak
+	# Lets KDE's Discover app show and update Flatpak apps
+	if is_installed plasma-discover; then apt_get install plasma-discover-backend-flatpak; fi
+	sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+	sudo flatpak install --system --noninteractive --or-update flathub "$@"
 }
 
 # install_appimage ID VERSION NAME CATEGORIES URL
@@ -126,7 +140,8 @@ install_kde() {
 }
 
 install_dev() {
-	apt_get install git build-essential python3-pip python3-venv nodejs npm docker.io docker-cli
+	apt_get install git build-essential python3-pip python3-venv nodejs npm \
+		cmake autoconf libtool docker.io docker-cli docker-compose docker-buildx
 	if [ "$(dpkg-query -W -f='${Version}' github-desktop 2>/dev/null)" != "$GITHUB_DESKTOP_VERSION" ]; then
 		install_deb "$GITHUB/shiftkey/desktop/releases/download/release-$GITHUB_DESKTOP_VERSION/GitHubDesktop-linux-amd64-$GITHUB_DESKTOP_VERSION.deb"
 	fi
@@ -154,8 +169,17 @@ install_claude() {
 	sudo usermod -aG kvm "$USER_NAME"
 }
 
+install_internet() {
+	install_flathub com.discordapp.Discord net.waterfox.waterfox
+}
+
 install_cad() {
-	apt_get install freecad blender meshlab f3d
+	apt_get install f3d spacenavd
+	install_flathub org.freecad.FreeCAD org.blender.Blender net.meshlab.MeshLab
+}
+
+install_prusaslicer() {
+	install_flathub com.prusa3d.PrusaSlicer
 }
 
 install_cura() {
@@ -191,11 +215,12 @@ install_media() {
 }
 
 install_photo() {
-	apt_get install darktable
+	apt_get install darktable rawtherapee gimp hugin gmic gphoto2
+	install_flathub com.github.PintaProject.Pinta
 }
 
 install_astronomy() {
-	apt_get install siril kstars
+	install_flathub org.siril.Siril org.kde.kstars
 }
 
 install_steam() {
@@ -212,11 +237,7 @@ install_steam() {
 }
 
 install_speech() {
-	apt_get install flatpak
-	# Lets KDE's Discover app show and update Flatpak apps
-	if is_installed plasma-discover; then apt_get install plasma-discover-backend-flatpak; fi
-	sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-	sudo flatpak install --system --noninteractive --or-update flathub net.mkiol.SpeechNote
+	install_flathub net.mkiol.SpeechNote
 }
 
 install_robotics() {
@@ -243,6 +264,14 @@ install_eclipse() {
 		Categories=Development;IDE;
 	EOF
 	desktop-file-install --dir="$HOME/.local/share/applications" "$WORK/eclipse-bowler.desktop"
+}
+
+install_maps() {
+	apt_get install qgis qgis-plugin-grass
+}
+
+install_math() {
+	apt_get install octave
 }
 
 install_latex() {
