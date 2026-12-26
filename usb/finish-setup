@@ -1,0 +1,28 @@
+#!/bin/bash
+# Downloads the newest setup script and runs it. Safe to run again.
+REPO_URL=@REPO_URL@
+BRANCH=@BRANCH@
+DIR=$HOME/UbuntuSetupScript
+
+echo "This installs your apps. It can take an hour or more, depending on your internet."
+echo "You'll be asked for your password. Leave this window open until it says it's done."
+echo
+
+if ! curl --silent --head --max-time 15 https://github.com >/dev/null; then
+	echo "There's no internet connection. Connect, then open Finish Setup again."
+	exit 1
+fi
+
+if [ -d "$DIR/.git" ]; then
+	git -C "$DIR" pull --ff-only || echo "Couldn't update the script, so using the copy already here."
+else
+	git clone --branch "$BRANCH" "$REPO_URL" "$DIR" || exit 1
+fi
+
+if bash "$DIR/setup.sh"; then
+	rm -f "$HOME/Desktop/finish-setup.desktop"
+else
+	echo
+	echo "Something didn't finish. You can open Finish Setup again to retry."
+	exit 1
+fi

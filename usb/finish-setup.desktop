@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Finish Setup
+Comment=Download and run the setup script
+Exec=konsole --hold -e /usr/local/bin/finish-setup
+Icon=system-software-install
+Terminal=false
+Categories=System;
