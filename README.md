@@ -2,15 +2,44 @@
 
 Sets up a Debian 13 (trixie) machine with KDE Plasma and a set of design, electronics, media and development apps.
 
-## 1. Install Debian
+## Option A: Set up a computer from a USB key
+
+This makes a Debian installer with KDE and the other choices already filled in. You need a USB key of 2 GB or more.
+
+### Make the USB key
+
+On any Debian or Ubuntu computer:
+
+```
+sudo apt install git curl xorriso cpio
+git clone https://github.com/FlannelAxis/UbuntuSetupScript/
+cd UbuntuSetupScript
+bash build-usb.sh
+```
+
+This creates `debian-setup.iso`. Write it to the USB key with KDE's **ISO Image Writer**, GNOME **Disks** (Restore Disk Image), or **Rufus** on Windows (choose DD mode if it asks). **This erases the USB key.**
+
+The key always downloads the newest setup script, so you only need to make a new one if an install from it stops working, or when a new version of Debian comes out.
+
+### Use it
+
+1. On a laptop, turn off **Secure Boot** in the BIOS. Debian can't fully power off during sleep while it's on.
+2. Start the computer from the USB key and choose **Graphical install**.
+3. Answer the questions: language, keyboard, network, computer name, your name and password, time zone, and disk. For the disk, pick **Guided - use entire disk**. **The disk you choose is erased**, so check its name and size. The USB key itself may be in the list, and may even be first.
+4. When it restarts, remove the key, log in, and open **Finish Setup** on the desktop. This installs everything else.
+5. Restart when it finishes.
+
+The computer needs internet the whole time.
+
+## Option B: Use a normal Debian installer
+
+Install Debian 13 with these choices:
 
 - Select **KDE Plasma** when the installer asks for a desktop environment. If you choose a different desktop or none, the script installs KDE.
 - Leave the **root password blank**, so your own user gets `sudo` access.
-- On a laptop, turn off **Secure Boot** in the BIOS. Debian can't hibernate while it's on. You don't need a special swap partition.
+- On a laptop, turn off **Secure Boot** in the BIOS.
 
-## 2. Run the script
-
-Run it as your normal user, not as root:
+Then run the script as your normal user, not as root:
 
 ```
 sudo apt -y install git
