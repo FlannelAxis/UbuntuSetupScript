@@ -215,8 +215,10 @@ install_media() {
 }
 
 install_photo() {
-	apt_get install darktable rawtherapee gimp hugin gmic gphoto2
-	install_flathub com.github.PintaProject.Pinta
+	apt_get install rawtherapee hugin gmic gphoto2
+	install_flathub org.darktable.Darktable com.github.PintaProject.Pinta org.gimp.GIMP
+	# G'MIC inside GIMP, under Filters. The 3 is for GIMP 3.
+	install_flathub org.gimp.GIMP.Plugin.GMic//3
 }
 
 install_astronomy() {

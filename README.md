@@ -45,7 +45,7 @@ bash setup.sh cad arduino
 | `prusaslicer` | PrusaSlicer* |
 | `arduino` | Arduino IDE 2, ESP exception decoder, permission to use serial ports |
 | `media` | Inkscape, Krita, OBS Studio, OpenShot, ffmpeg |
-| `photo` | Darktable, RawTherapee, GIMP, Pinta*, Hugin, G'MIC, gphoto2 |
+| `photo` | Darktable*, GIMP* with the G'MIC plugin, Pinta*, RawTherapee, Hugin, gphoto2 |
 | `astronomy` | Siril*, KStars* |
 | `steam` | Steam |
 | `speech` | Speech Note* |
@@ -60,6 +60,15 @@ bash setup.sh cad arduino
 | `cleanup` | Removes ModemManager and brltty, which can interfere with USB serial boards |
 
 \* Comes from Flathub, which has newer versions than Debian.
+
+To update everything, use **Discover**, or run:
+
+```
+sudo apt update && sudo apt upgrade
+flatpak update
+```
+
+That doesn't cover Cura, Arduino IDE, GitHub Desktop or SceneBuilder. For those, change the version near the top of `setup.sh` and run it again. BowlerLauncher, CaDoodle and Eclipse have to be updated by hand.
 
 ModemManager is needed for cellular modems, and brltty for braille displays. Leave out `cleanup` if you use either one.
 
